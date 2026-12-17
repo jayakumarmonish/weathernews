@@ -1,0 +1,98 @@
+name: Daily Weather Email
+
+on:
+  schedule:
+    - cron: '30 1 * * *'
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  weather-email:
+    name: Send Coimbatore Weather Report
+    runs-on: ubuntu-latest
+
+    steps:
+      # Step 1: Get repository files
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      # Step 2: Fetch weather information
+      - name: Get Coimbatore Weather
+        id: weather
+        shell: bash
+        run: |
+          set -e
+
+          WEATHER=$(curl --fail --silent --show-error \
+            "https://wttr.in/Coimbatore?format=j1")
+
+          echo "$WEATHER" > weather.json
+
+          python - <<'PY'
+          import json
+          import os
+
+          with open("weather.json", encoding="utf-8") as f:
+              data = json.load(f)
+
+          current = data["current_condition"][0]
+
+          temperature = current["temp_C"]
+          feels_like = current["FeelsLikeC"]
+          humidity = current["humidity"]
+          wind = current["windspeedKmph"]
+          description = current["weatherDesc"][0]["value"]
+
+          report = f"""
+          COIMBATORE DAILY WEATHER REPORT
+
+          Location: Coimbatore, Tamil Nadu
+
+          Temperature: {temperature}°C
+          Feels Like: {feels_like}°C
+          Weather: {description}
+          Humidity: {humidity}%
+          Wind Speed: {wind} km/h
+
+          Have a wonderful day!
+          """
+
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write("report<<EOF\n")
+              f.write(report)
+              f.write("\nEOF\n")
+
+          print(report)
+          PY
+
+      # Step 3: Send report through Gmail
+      - name: Send Daily Weather Email
+        uses: dawidd6/action-send-mail@v4
+
+        with:
+          server_address: smtp.gmail.com
+          server_port: 465
+          secure: true
+
+          username: ${{ secrets.MAIL_USERNAME }}
+          password: ${{ secrets.MAIL_PASSWORD }}
+
+          from: ${{ secrets.MAIL_USERNAME }}
+          to: ${{ secrets.MAIL_TO }}
+
+          subject: "Daily Weather Report - Coimbatore"
+
+          body: |
+            Good Morning!
+
+            Here is your daily Coimbatore weather report.
+
+            ${{ steps.weather.outputs.report }}
+
+            This email was automatically generated
+            using GitHub Actions.
+
+            Have a great day!
